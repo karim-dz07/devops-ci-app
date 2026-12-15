@@ -3,7 +3,7 @@ FROM python:3.12-slim
 LABEL org.opencontainers.image.source="https://github.com/karim-dz07/devops-ci-app"
 LABEL org.opencontainers.image.description="DevOps CI sample application"
 
-RUN useradd --system --no-create-home app
+RUN useradd --system --create-home app
 
 WORKDIR /app
 
