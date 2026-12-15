@@ -58,6 +58,7 @@ jobs:
             if curl -fsS --max-time 2 http://127.0.0.1:5000/health -o health.json; then break; fi
             sleep 1
           done
+          test -s health.json || { echo "::error::Health check failed"; exit 1; }
           python3 -m json.tool health.json
           python3 -c 'import json; assert json.load(open("health.json")) == {"status":"ok"}'
           docker exec smoke id
@@ -83,3 +84,27 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh api "users/$GITHUB_REPOSITORY_OWNER/packages/container/devops-ci-app" --jq '{name,visibility,html_url}' || echo "Package metadata unavailable"
+  deploy:
+    needs: image
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, devops-vm]
+    permissions:
+      contents: read
+    concurrency:
+      group: deploy-devops-vm
+      cancel-in-progress: false
+    env:
+      VM_HOST: 192.168.56.101
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Deploy with Ansible
+        working-directory: ansible
+        run: ansible-playbook site.yml -e "app_tag=$GITHUB_SHA"
+      - name: Check through Nginx
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --max-time 10 "http://$VM_HOST/health" |
+            python3 -c 'import json,sys; body=json.load(sys.stdin); print(body); assert body.get("status") == "ok"'
